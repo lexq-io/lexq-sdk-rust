@@ -1,0 +1,28 @@
+[package]
+name = "lexq"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "The Rust client for the LexQ execution API."
+license = "Apache-2.0"
+homepage = "https://lexq.io"
+repository = "https://github.com/lexq-io/lexq-sdk-rust"
+documentation = "https://docs.rs/lexq"
+readme = "README.md"
+keywords = ["lexq", "rule-engine", "business-rules", "decision-engine", "api-client"]
+categories = ["api-bindings", "asynchronous"]
+include = ["/src", "/spec", "/CONTRACT.md", "/LICENSE", "/README.md"]
+
+# CONTRIBUTING.md says what the client needs each of these for.
+[dependencies]
+hyper = { version = "1.7", features = ["client", "http1"] }
+# Older ones take SSL_CERT_DIR for one directory, not for a list of them.
+rustls-native-certs = "0.8.2"
+# Older ones have no stable tokio::runtime::Id.
+tokio = { version = "1.49", features = ["net", "rt", "sync", "time"] }
+# Older ones allow a rustls without some of the certificate errors that src/network.rs names.
+tokio-rustls = { version = "0.26.3", default-features = false, features = ["aws_lc_rs", "tls12"] }
+
+[dev-dependencies]
+aws-lc-rs = "1.13"
+tokio = { version = "1.49", features = ["io-util", "macros", "rt-multi-thread", "test-util"] }

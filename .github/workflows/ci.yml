@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build on Rust ${{ matrix.rust }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 1.85 is the oldest supported Rust version, as README.md and Cargo.toml say.
+        rust: ["1.85", stable]
+    env:
+      # Every cargo command of the job then uses this version.
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+    steps:
+      # No token left on disk: nothing in this job pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner's image holds rustup.
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt --no-self-update
+
+      - run: cargo test --locked
+
+      # The rules of these tools change from one Rust version to the next, so CI runs them on the
+      # newest version only.
+      - run: cargo fmt --check
+        if: matrix.rust == 'stable'
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        if: matrix.rust == 'stable'
+      - run: cargo doc --locked --no-deps
+        if: matrix.rust == 'stable'
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+      # The package that a release uploads builds from nothing but the files it holds.
+      - run: cargo package --locked
+        if: matrix.rust == 'stable'
+
+  # The client opens its connections itself and checks their sockets before it uses them again.
+  # Sockets differ between systems.
+  systems:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025]
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - run: cargo test --locked
+
+  # The check for the main branch's ruleset to require. It passes only when every other job of the
+  # run passed, so a new job needs only a place in needs, which makes this one wait for it.
+  tests-passed:
+    name: Tests passed
+    needs: [build, systems]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      # GitHub cancels a job that gets no runner, and needs can still show no failure then. So this
+      # step reads how each job of the run ended.
+      - run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name != "Tests passed") | "\(.conclusion) \(.name)"' > jobs.txt
+          cat jobs.txt
+          test -s jobs.txt
+          test "$(grep -c -v '^success ' jobs.txt)" = 0
+        env:
+          GH_TOKEN: ${{ github.token }}
